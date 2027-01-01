@@ -18,7 +18,7 @@
 
 # Runtime configuration, secrets, caches, logs, and databases
 t3-monitor.config.json
-t3-monitor.config.json.tmp
+t3-monitor.config.json.*
 hub.config.json
 sync.token
 sync.token.*.tmp

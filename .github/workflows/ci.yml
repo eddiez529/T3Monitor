@@ -1,0 +1,26 @@
+name: Windows verification
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build T3Monitor.sln -c Release --nologo
+      - run: dotnet run --project src/T3Monitor.Tests -c Release --no-build
+      - run: dotnet run --project src/T3Monitor.SyncTests -c Release --no-build
+      - shell: powershell
+        run: |
+          ./scripts/Test-PublicHygiene.ps1
+          ./Launch-T3Monitor.ps1 -PublishOnly -NoDialog -OutputDirectory "$env:RUNNER_TEMP/app"
+          ./Launch-T3MonitorHub.ps1 -PublishOnly -OutputDirectory "$env:RUNNER_TEMP/hub"
+      - shell: pwsh
+        run: |
+          ./scripts/Test-PublicHygiene.ps1
+          ./Publish-PortableClient.ps1 -OutputDirectory "$env:RUNNER_TEMP/portable"

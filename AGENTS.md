@@ -1,6 +1,6 @@
 # Agent Instructions
 
-These instructions govern maintenance of the public **T3-Monitor** repository (`https://github.com/eddiez529/T3-Monitor`).
+These instructions govern maintenance of the public **T3-Monitor** repository (`https://github.com/eddiez529/T3Monitor`).
 
 ## Non-Negotiable Safety & Privacy Boundaries
 
@@ -35,4 +35,4 @@ dotnet run --project src/T3Monitor.Tests/T3Monitor.Tests.csproj -c Release --no-
 dotnet run --project src/T3Monitor.SyncTests/T3Monitor.SyncTests.csproj -c Release --no-build
 ```
 
-Note: Stop any live desktop `T3Monitor.exe` instance before running `T3Monitor.SyncTests` (the WPF STA tests instantiate `T3Monitor.App` and share the single-instance desktop mutex).
+Note: Both test suites run inside `IsolatedHudHost` (a blank WPF `Application` with synthetic-directory read/watch guards) without starting `T3Monitor.App` or contending on the live desktop single-instance mutex. Pass `--live-db` only when explicitly running a read-only smoke check against the current user's local T3 database.

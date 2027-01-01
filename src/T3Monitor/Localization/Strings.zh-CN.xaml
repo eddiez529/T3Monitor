@@ -1,0 +1,183 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <sys:String x:Key="ConfigError" xml:space="preserve">配置损坏或版本不支持，请修复后重启。</sys:String>
+    <sys:String x:Key="BadSettings" xml:space="preserve">请检查数据目录、同步地址、尾标和模型别名 JSON。</sys:String>
+    <sys:String x:Key="GenericHelp" xml:space="preserve">仅使用数据库角色和手动指定，不按标题识别或隐藏审查者。</sys:String>
+    <sys:String x:Key="Reviewer" xml:space="preserve">R · 独立审查</sys:String>
+    <sys:String x:Key="Automatic" xml:space="preserve">默认（数据库角色）</sys:String>
+    <sys:String x:Key="RoleReset" xml:space="preserve">已恢复默认角色：{0}</sys:String>
+    <sys:String x:Key="MainFolder" xml:space="preserve">主目录</sys:String>
+    <sys:String x:Key="Hidden" xml:space="preserve">（当前已隐藏）</sys:String>
+    <sys:String x:Key="RefreshError" xml:space="preserve">刷新异常</sys:String>
+    <sys:String x:Key="Redacted" xml:space="preserve">已隐藏</sys:String>
+    <sys:String x:Key="Tray" xml:space="preserve">T3 Code 监控面板</sys:String>
+    <sys:String x:Key="Show" xml:space="preserve">显示 / 隐藏面板</sys:String>
+    <sys:String x:Key="Lock" xml:space="preserve">锁定 / 取消锁定展开</sys:String>
+    <sys:String x:Key="TopPrimary" xml:space="preserve">吸附：左主屏顶部 (默认)</sys:String>
+    <sys:String x:Key="LeftPrimary" xml:space="preserve">吸附：左主屏左侧</sys:String>
+    <sys:String x:Key="TopSecondary" xml:space="preserve">吸附：右副屏顶部</sys:String>
+    <sys:String x:Key="RightSecondary" xml:space="preserve">吸附：右副屏右侧</sys:String>
+    <sys:String x:Key="Settings" xml:space="preserve">设置与角色映射…</sys:String>
+    <sys:String x:Key="Reorder" xml:space="preserve">按当前活跃重排（重置顺序）</sys:String>
+    <sys:String x:Key="Refresh" xml:space="preserve">立即刷新</sys:String>
+    <sys:String x:Key="Exit" xml:space="preserve">退出 T3 Monitor</sys:String>
+    <sys:String x:Key="Counts" xml:space="preserve">T3 Monitor · 阻塞:{0} 待处:{1} 跑:{2}</sys:String>
+    <sys:String x:Key="Old" xml:space="preserve">旧快照 {0:HH:mm}</sys:String>
+    <sys:String x:Key="NoData" xml:space="preserve">无快照</sys:String>
+    <sys:String x:Key="TrayError" xml:space="preserve">T3 Monitor · 读取异常({0})</sys:String>
+    <sys:String x:Key="NotSubmitted" xml:space="preserve">未提交</sys:String>
+    <sys:String x:Key="Conflict" xml:space="preserve">未提交：消息、在线状态或处置版本已变化，正在刷新</sys:String>
+    <sys:String x:Key="Submitted" xml:space="preserve">已提交，正在刷新</sys:String>
+    <sys:String x:Key="UnknownReceipt" xml:space="preserve">未提交或回执未确认，请检查同步中心后核对</sys:String>
+    <sys:String x:Key="Upgrade" xml:space="preserve">同步协议不兼容，请升级中心和客户端至 v2</sys:String>
+    <sys:String x:Key="SyncError" xml:space="preserve">同步失败，请检查中心地址、令牌和上报权限</sys:String>
+    <sys:String x:Key="Pending" xml:space="preserve">等待同步</sys:String>
+    <sys:String x:Key="PendingDetail" xml:space="preserve">▾ 查看详细（等待数据）</sys:String>
+    <sys:String x:Key="Waiting" xml:space="preserve">等待数据…</sys:String>
+    <sys:String x:Key="Wait" xml:space="preserve">等待数据</sys:String>
+    <sys:String x:Key="AllSources" xml:space="preserve">全部环境</sys:String>
+    <sys:String x:Key="LastSync" xml:space="preserve">离线 · 最后同步 {0:HH:mm}</sys:String>
+    <sys:String x:Key="CheckHub" xml:space="preserve">请检查同步中心地址、64 位十六进制令牌和配置目录权限。</sys:String>
+    <sys:String x:Key="Stale" xml:space="preserve">⚠ {0}（保留 {1:HH:mm:ss} 旧快照，将自动重试）</sys:String>
+    <sys:String x:Key="Retry" xml:space="preserve">⚠ {0}（将每 5 秒自动重试）</sys:String>
+    <sys:String x:Key="Reordered" xml:space="preserve">已按当前活跃状态重排项目顺序</sys:String>
+    <sys:String x:Key="CloseSettings" xml:space="preserve">请先保存或取消设置窗口</sys:String>
+    <sys:String x:Key="Docked" xml:space="preserve">已吸附到屏幕 {0} · {1}</sys:String>
+    <sys:String x:Key="SaveFailed" xml:space="preserve">保存设置失败：{0}</sys:String>
+    <sys:String x:Key="ConfigFailed" xml:space="preserve">保存配置失败：{0}</sys:String>
+    <sys:String x:Key="Running" xml:space="preserve"> 运行</sys:String>
+    <sys:String x:Key="UnknownProjects" xml:space="preserve">— 项目</sys:String>
+    <sys:String x:Key="FailedAt" xml:space="preserve">失败 {0:HH:mm:ss}</sys:String>
+    <sys:String x:Key="DbPending" xml:space="preserve">▾ 查看详细（等待数据库连接恢复…）</sys:String>
+    <sys:String x:Key="FirstFailure" xml:space="preserve">首次读取 T3 状态失败，状态未知，正在等待自动重试…</sys:String>
+    <sys:String x:Key="RunningSubs" xml:space="preserve"> 运行(+{0}子)</sys:String>
+    <sys:String x:Key="Projects" xml:space="preserve">{0} 项目</sys:String>
+    <sys:String x:Key="Disconnected" xml:space="preserve">中心断连</sys:String>
+    <sys:String x:Key="SyncAt" xml:space="preserve">同步 {0:HH:mm:ss}</sys:String>
+    <sys:String x:Key="NoProjects" xml:space="preserve">▾ 查看详细（当前暂无活跃项目）</sys:String>
+    <sys:String x:Key="AllProjects" xml:space="preserve">▾ 查看详细（展开全部 {0} 个活跃项目）</sys:String>
+    <sys:String x:Key="MoreBlocked" xml:space="preserve">{0} 阻塞</sys:String>
+    <sys:String x:Key="MoreAction" xml:space="preserve">{0} 待处理</sys:String>
+    <sys:String x:Key="MoreRunning" xml:space="preserve">{0} 运行中</sys:String>
+    <sys:String x:Key="Includes" xml:space="preserve">（含 {0}）</sys:String>
+    <sys:String x:Key="More" xml:space="preserve">▾ 查看详细（共 {0} 个项目 · 另有 {1} 个{2}）</sys:String>
+    <sys:String x:Key="Detail" xml:space="preserve">▾ 查看详细（展开全部线程、子代理与最新回复）</sys:String>
+    <sys:String x:Key="FocusTip" xml:space="preserve">{0}&#10;点击聚焦：{1}</sys:String>
+    <sys:String x:Key="Review" xml:space="preserve">R审</sys:String>
+    <sys:String x:Key="Agents" xml:space="preserve">{0}→子({1}) </sys:String>
+    <sys:String x:Key="AgentList" xml:space="preserve">&#10;子代理：&#10;</sys:String>
+    <sys:String x:Key="Empty" xml:space="preserve">当前没有活跃（未 settle）的项目线程</sys:String>
+    <sys:String x:Key="NoMatches" xml:space="preserve">当前筛选条件下没有匹配项目</sys:String>
+    <sys:String x:Key="OnlyReview" xml:space="preserve">仅R复审推进</sys:String>
+    <sys:String x:Key="HiddenCount" xml:space="preserve">R已隐藏({0})</sys:String>
+    <sys:String x:Key="HiddenSource" xml:space="preserve">来源环境按规则隐藏</sys:String>
+    <sys:String x:Key="HiddenInfo" xml:space="preserve">已确认的 R 线程按规则隐藏（右键项目标题 -&gt; 管理角色映射可查看）</sys:String>
+    <sys:String x:Key="Remote" xml:space="preserve">远端只读</sys:String>
+    <sys:String x:Key="RoleTip" xml:space="preserve">角色：{0}（右键可手动覆盖）</sys:String>
+    <sys:String x:Key="RoleNormal" xml:space="preserve">普通顶层线程（常显，右键可手动指定 A / O / D / R）</sys:String>
+    <sys:String x:Key="ThreadInfo" xml:space="preserve">{0}&#10;模型：{1}&#10;分支：{2}</sys:String>
+    <sys:String x:Key="DonePrefix" xml:space="preserve">已办 · </sys:String>
+    <sys:String x:Key="ReadPrefix" xml:space="preserve">已读待命 · </sys:String>
+    <sys:String x:Key="LastRun" xml:space="preserve">上次运行 </sys:String>
+    <sys:String x:Key="Offline" xml:space="preserve">离线</sys:String>
+    <sys:String x:Key="History" xml:space="preserve">上次：{0}</sys:String>
+    <sys:String x:Key="Active" xml:space="preserve">运行中</sys:String>
+    <sys:String x:Key="Background" xml:space="preserve">↳ [后台{0}] {1}</sys:String>
+    <sys:String x:Key="TaskCount" xml:space="preserve">后台任务 {0}</sys:String>
+    <sys:String x:Key="Copy" xml:space="preserve">复制标题</sys:String>
+    <sys:String x:Key="Web" xml:space="preserve">Web打开</sys:String>
+    <sys:String x:Key="Focus" xml:space="preserve">聚焦T3</sys:String>
+    <sys:String x:Key="CopyTip" xml:space="preserve">置顶 T3 桌面端并复制标题（方便 Ctrl+K）</sys:String>
+    <sys:String x:Key="ResetOrder" xml:space="preserve">↕ 按当前活跃重排（重置顺序）</sys:String>
+    <sys:String x:Key="RefreshMenu" xml:space="preserve">↻ 立即刷新</sys:String>
+    <sys:String x:Key="Refreshed" xml:space="preserve">已手动刷新</sys:String>
+    <sys:String x:Key="SettingsMenu" xml:space="preserve">⚙ 设置与角色映射…</sys:String>
+    <sys:String x:Key="TeamA" xml:space="preserve">项目模式：Team+A</sys:String>
+    <sys:String x:Key="Team" xml:space="preserve">项目模式：Team</sys:String>
+    <sys:String x:Key="Direct" xml:space="preserve">项目模式：Direct</sys:String>
+    <sys:String x:Key="DefaultMode" xml:space="preserve">项目模式：自动推断</sys:String>
+    <sys:String x:Key="Mappings" xml:space="preserve">🏷 管理全部项目与线程角色映射…</sys:String>
+    <sys:String x:Key="OpenWeb" xml:space="preserve">🌐 在 T3 Web 中打开线程</sys:String>
+    <sys:String x:Key="FocusMenu" xml:space="preserve">🖥 聚焦 T3 桌面端并复制标题</sys:String>
+    <sys:String x:Key="CopyLink" xml:space="preserve">📋 复制线程 Web 链接</sys:String>
+    <sys:String x:Key="Copied" xml:space="preserve">已复制线程链接</sys:String>
+    <sys:String x:Key="SetRole" xml:space="preserve">🏷 指定线程角色</sys:String>
+    <sys:String x:Key="RestoreRole" xml:space="preserve">恢复默认（按标题规范识别）</sys:String>
+    <sys:String x:Key="ModeSet" xml:space="preserve">已将「{0}」模式设为：{1}</sys:String>
+    <sys:String x:Key="ModeError" xml:space="preserve">保存项目模式失败：{0}</sys:String>
+    <sys:String x:Key="RoleError" xml:space="preserve">保存角色映射失败：{0}</sys:String>
+    <sys:String x:Key="Focused" xml:space="preserve">已聚焦 T3 并复制「{0}」，可按 Ctrl+K 秒跳</sys:String>
+    <sys:String x:Key="NoDesktop" xml:space="preserve">已复制「{0}」（未检测到 T3 桌面窗口）</sys:String>
+    <sys:String x:Key="Unpin" xml:space="preserve">取消置顶</sys:String>
+    <sys:String x:Key="Done" xml:space="preserve">✓ 已办</sys:String>
+    <sys:String x:Key="Pin" xml:space="preserve">📌 待处理</sys:String>
+    <sys:String x:Key="CheckSync" xml:space="preserve">未提交，请检查同步中心</sys:String>
+    <sys:String x:Key="NotSaved" xml:space="preserve">未保存，请检查设置目录</sys:String>
+    <sys:String x:Key="Saved" xml:space="preserve">已保存至本机</sys:String>
+    <sys:String x:Key="Primary" xml:space="preserve">主屏</sys:String>
+    <sys:String x:Key="Secondary" xml:space="preserve">副屏</sys:String>
+    <sys:String x:Key="Screen" xml:space="preserve">屏幕 {0} ({1} · {2}×{3} @ X={4}, Y={5})</sys:String>
+    <sys:String x:Key="NoThreads" xml:space="preserve">当前暂无活跃未结项线程。</sys:String>
+    <sys:String x:Key="Mode" xml:space="preserve">模式：</sys:String>
+    <sys:String x:Key="AutoMode" xml:space="preserve">自动推断</sys:String>
+    <sys:String x:Key="Detected" xml:space="preserve">按标题规范识别为：{0}{1} · 可选「普通」强制常显</sys:String>
+    <sys:String x:Key="ReviewHidden" xml:space="preserve">当前状态：已按 R 规则隐藏</sys:String>
+    <sys:String x:Key="DefaultRole" xml:space="preserve">默认 (按标题规范)</sys:String>
+    <sys:String x:Key="OffsetError" xml:space="preserve">「位置偏移」必须是有限数字（输入 -1 表示居中，或 0 及以上 DIP 值）。</sys:String>
+    <sys:String x:Key="Invalid" xml:space="preserve">输入无效</sys:String>
+    <sys:String x:Key="Details" xml:space="preserve">查看详细</sys:String>
+    <sys:String x:Key="Blocked" xml:space="preserve"> 阻塞</sys:String>
+    <sys:String x:Key="ToDo" xml:space="preserve"> 待处理</sys:String>
+    <sys:String x:Key="Zero" xml:space="preserve">0 项目</sys:String>
+    <sys:String x:Key="PinTip" xml:space="preserve">锁定展开 / 恢复自动收回极简条</sys:String>
+    <sys:String x:Key="SettingsTip" xml:space="preserve">设置（屏幕 / 吸附 / 字号 / 角色映射）</sys:String>
+    <sys:String x:Key="Hide" xml:space="preserve">隐藏到系统托盘</sys:String>
+    <sys:String x:Key="All" xml:space="preserve">全部活跃</sys:String>
+    <sys:String x:Key="Attention" xml:space="preserve">仅需处理</sys:String>
+    <sys:String x:Key="Working" xml:space="preserve">仅推进中</sys:String>
+    <sys:String x:Key="Collapse" xml:space="preserve">▴ 收起详细</sys:String>
+    <sys:String x:Key="SettingsTitle" xml:space="preserve">T3 Monitor 设置</sys:String>
+    <sys:String x:Key="SettingsHeader" xml:space="preserve">T3 Monitor 桌面插件设置</sys:String>
+    <sys:String x:Key="Display" xml:space="preserve">停靠与显示</sys:String>
+    <sys:String x:Key="Language" xml:space="preserve">界面语言</sys:String>
+    <sys:String x:Key="System" xml:space="preserve">跟随系统</sys:String>
+    <sys:String x:Key="Chinese" xml:space="preserve">中文</sys:String>
+    <sys:String x:Key="DataFolder" xml:space="preserve">T3 数据目录（留空使用默认目录）</sys:String>
+    <sys:String x:Key="Monitor" xml:space="preserve">吸附屏幕</sys:String>
+    <sys:String x:Key="Edge" xml:space="preserve">吸附边缘</sys:String>
+    <sys:String x:Key="Top" xml:space="preserve">屏幕顶部上边缘 (Top)</sys:String>
+    <sys:String x:Key="Left" xml:space="preserve">屏幕左侧边缘 (Left)</sys:String>
+    <sys:String x:Key="Right" xml:space="preserve">屏幕右侧边缘 (Right)</sys:String>
+    <sys:String x:Key="Offset" xml:space="preserve">位置偏移 (DIP)</sys:String>
+    <sys:String x:Key="Center" xml:space="preserve">居中</sys:String>
+    <sys:String x:Key="MaxProjects" xml:space="preserve">悬停轻展开项目数</sys:String>
+    <sys:String x:Key="PeekWidth" xml:space="preserve">轻展开(横排)宽度 (DIP)</sys:String>
+    <sys:String x:Key="DetailWidth" xml:space="preserve">详细展开宽度 (DIP)</sys:String>
+    <sys:String x:Key="Height" xml:space="preserve">展开最大高度 (DIP)</sys:String>
+    <sys:String x:Key="Font" xml:space="preserve">字号缩放倍率</sys:String>
+    <sys:String x:Key="Topmost" xml:space="preserve">始终置顶在所有窗口上方 (Topmost)</sys:String>
+    <sys:String x:Key="Hover" xml:space="preserve">鼠标移入自动轻展开、移出收回极简条</sys:String>
+    <sys:String x:Key="Priority" xml:space="preserve">红色阻塞固定置顶于黄色未读之上（默认关闭：统一按最新时间置顶）</sys:String>
+    <sys:String x:Key="Snoozed" xml:space="preserve">显示已暂缓 (Snoozed) 的线程</sys:String>
+    <sys:String x:Key="EmptyProjects" xml:space="preserve">显示当前无活跃线程的休眠项目</sys:String>
+    <sys:String x:Key="Roles" xml:space="preserve">角色与模式映射</sys:String>
+    <sys:String x:Key="Charter" xml:space="preserve">启用 Work Charter 模式</sys:String>
+    <sys:String x:Key="Advanced" xml:space="preserve">高级规则 (JSON)</sys:String>
+    <sys:String x:Key="Tags" xml:space="preserve">IntentTags · 按类别添加整行标签，例如 [REVIEW]</sys:String>
+    <sys:String x:Key="Aliases" xml:space="preserve">ModelAliases · 模型标识到显示简称的映射</sys:String>
+    <sys:String x:Key="RoleHelp" xml:space="preserve">默认按「项目名 + A/O/D/R/R-N + 4位日期」识别角色，未按此格式的顶层线程默认常显；此处可按稳定 thread_id 手动覆盖（最高优先级）。</sys:String>
+    <sys:String x:Key="Sync" xml:space="preserve">多机同步</sys:String>
+    <sys:String x:Key="Enable" xml:space="preserve">启用多机同步</sys:String>
+    <sys:String x:Key="Local" xml:space="preserve">读取本机 T3 数据库（缺失时仅查看远端）</sys:String>
+    <sys:String x:Key="Publish" xml:space="preserve">上报本机摘要（中心所在电脑请关闭）</sys:String>
+    <sys:String x:Key="ShowOffline" xml:space="preserve">显示离线环境的最后快照</sys:String>
+    <sys:String x:Key="Device" xml:space="preserve">本机简称</sys:String>
+    <sys:String x:Key="Url" xml:space="preserve">同步中心地址</sys:String>
+    <sys:String x:Key="Insecure" xml:space="preserve">允许公网 HTTP（令牌会以明文传输）</sys:String>
+    <sys:String x:Key="Token" xml:space="preserve">共享令牌（留空沿用本机已有令牌）</sys:String>
+    <sys:String x:Key="Privacy" xml:space="preserve">保存后生效。同步将共享项目与线程标题和运行状态，不发送对话正文。仅在受信任的专网内使用。</sys:String>
+    <sys:String x:Key="Preview" xml:space="preserve">立即预览</sys:String>
+    <sys:String x:Key="Save" xml:space="preserve">保存并关闭</sys:String>
+    <sys:String x:Key="Cancel" xml:space="preserve">取消</sys:String>
+</ResourceDictionary>

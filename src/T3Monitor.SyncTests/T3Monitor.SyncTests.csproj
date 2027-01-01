@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../T3Monitor.Tests/IsolatedHudHost.cs" Link="IsolatedHudHost.cs"/>
+    <ProjectReference Include="../T3Monitor/T3Monitor.csproj" />
+    <ProjectReference Include="../T3Monitor.Hub/T3Monitor.Hub.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>
