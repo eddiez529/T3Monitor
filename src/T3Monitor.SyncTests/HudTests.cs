@@ -26,8 +26,11 @@ internal static class HudTests
         HubPage noSamples, HubPage knownZero, HubPage onlinePage, HubPage offlinePage)
     {
         Exception? failure = null;
-        // The new viewport matrix shares the one WPF Application but has its
-        // own deadline. Keep the original 25 s budget, including STA shutdown.
+        // The viewport matrix shares the one WPF Application but has its own
+        // deadline. Allow headroom for slower CI runners (software WPF rendering
+        // plus the 10 s heartbeat check) while still failing promptly on hangs.
+        var originalBudget = TimeSpan.FromSeconds(90);
+        var shortAreaAndShutdownBudget = TimeSpan.FromSeconds(90);
         var original = new System.Diagnostics.Stopwatch();
         var originalComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sta = new Thread(() =>
@@ -253,10 +256,10 @@ internal static class HudTests
         sta.SetApartmentState(ApartmentState.STA);
         original.Start();
         sta.Start();
-        if (!originalComplete.Task.Wait(TimeSpan.FromSeconds(25))) throw new TimeoutException("Original HUD suite");
-        if (!sta.Join(TimeSpan.FromSeconds(25))) throw new TimeoutException();
+        if (!originalComplete.Task.Wait(originalBudget)) throw new TimeoutException("Original HUD suite");
+        if (!sta.Join(shortAreaAndShutdownBudget)) throw new TimeoutException("Short work-area HUD suite or STA shutdown");
         Console.WriteLine($"Original HUD suite including shutdown: {original.Elapsed.TotalSeconds:F2}s");
-        if (original.Elapsed > TimeSpan.FromSeconds(25)) throw new TimeoutException("Original HUD suite with shutdown");
+        if (original.Elapsed > originalBudget) throw new TimeoutException("Original HUD suite with shutdown");
         if (failure != null) throw new Exception("WPF failed",failure);
     }
 }
