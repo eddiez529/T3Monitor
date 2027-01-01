@@ -1,0 +1,34 @@
+# Build outputs
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.pdb
+
+# Local runtime, deployment, and packaged outputs
+/app/
+/hub/
+/dist/
+/publish/
+/out/
+/scratch/
+/verify-*/
+
+# Runtime configuration, secrets, caches, logs, and databases
+t3-monitor.config.json
+t3-monitor.config.json.tmp
+hub.config.json
+sync.token
+sync.token.*.tmp
+hub-cache.json
+hub-cache.json.*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+*.zip
