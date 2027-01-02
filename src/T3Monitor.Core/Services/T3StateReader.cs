@@ -490,8 +490,7 @@ public sealed class T3StateReader
 
         // Root failure / usage limit
         db.FailedRunErrors.TryGetValue(root.ThreadId, out var rootErr);
-        var rootLimited = root.HasLimitRecovery
-                          || string.Equals(rootErr?.FailureClass, "usage_limit", StringComparison.OrdinalIgnoreCase);
+        var rootLimited = IsActiveUsageLimit(root, rootRun, rootErr);
         var rootFailed = rootRunStatus is "failed" or "interrupted";
 
         if (rootLimited)
@@ -526,8 +525,7 @@ public sealed class T3StateReader
             db.FailedRunErrors.TryGetValue(cid, out var cErr);
             var childLabel = ResolveChildDisplayTitle(cid, activeSubByKey, eligibleById);
 
-            var cLimited = childRaw.HasLimitRecovery
-                           || string.Equals(cErr?.FailureClass, "usage_limit", StringComparison.OrdinalIgnoreCase);
+            var cLimited = IsActiveUsageLimit(childRaw, cRun, cErr);
             var cFailed = cRun?.Status is "failed" or "interrupted";
 
             if (cLimited)
@@ -868,6 +866,25 @@ public sealed class T3StateReader
     private static bool IsActiveRunStatus(string? status) =>
         status is "preparing" or "queued" or "starting" or "running" or "waiting";
 
+    private static bool IsActiveUsageLimit(RawThreadRow thread, RawRunRow? latestRun, RawFailureInfo? failure)
+    {
+        if (latestRun is null || latestRun.Status is not ("failed" or "interrupted"))
+            return false;
+
+        if (string.Equals(failure?.FailureClass, "usage_limit", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!thread.HasLimitRecovery)
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(thread.LimitRecoveryRunId))
+            return string.Equals(thread.LimitRecoveryRunId, latestRun.RunId, StringComparison.Ordinal);
+
+        // Unattributed legacy limitRecovery (missing/whitespace runId) only falls back when
+        // the current run is failed and carries no authoritative non-limit failure class.
+        return latestRun.Status == "failed" && string.IsNullOrWhiteSpace(failure?.FailureClass);
+    }
+
     // =========================================================================
     // SQLite Consistent Snapshot Queries (all bound to one read-only tx)
     // =========================================================================
@@ -997,6 +1014,7 @@ public sealed class T3StateReader
             DateTimeOffset? lastVisitedAt = null;
             DateTimeOffset? lastSnoozeWakeAt = null;
             bool hasLimitRecovery = false;
+            string? limitRecoveryRunId = null;
 
             try
             {
@@ -1027,7 +1045,12 @@ public sealed class T3StateReader
                 snoozedUntil = ParseTs(GetStringOrNull(root, "snoozedUntil"));
                 lastVisitedAt = ParseTs(GetStringOrNull(root, "lastVisitedAt"));
                 lastSnoozeWakeAt = ParseTs(GetStringOrNull(root, "lastSnoozeWakeAt"));
-                hasLimitRecovery = root.TryGetProperty("limitRecovery", out var lr) && lr.ValueKind == JsonValueKind.Object;
+                if (root.TryGetProperty("limitRecovery", out var lr) && lr.ValueKind == JsonValueKind.Object)
+                {
+                    hasLimitRecovery = true;
+                    var rawRunId = GetStringOrNull(lr, "runId");
+                    limitRecoveryRunId = string.IsNullOrWhiteSpace(rawRunId) ? null : rawRunId;
+                }
 
                 if (root.TryGetProperty("lineage", out var lin) && lin.ValueKind == JsonValueKind.Object)
                 {
@@ -1041,7 +1064,7 @@ public sealed class T3StateReader
                 tid, pid, title, provInst, modelRaw, effort, activePtId,
                 branch, worktreePath, parentTid, rel,
                 pinnedAt, snoozedUntil, lastVisitedAt, lastSnoozeWakeAt,
-                hasLimitRecovery, createdAt, updatedAt) { ProviderKind = defProv });
+                hasLimitRecovery, createdAt, updatedAt) { ProviderKind = defProv, LimitRecoveryRunId = limitRecoveryRunId });
         }
         return list;
     }
@@ -1535,6 +1558,7 @@ public sealed class T3StateReader
     {
         // Keep the canonical provider separate from the instance name for synthesized children.
         public string? ProviderKind { get; init; }
+        public string? LimitRecoveryRunId { get; init; }
     }
 
     public sealed record RawRunRow(

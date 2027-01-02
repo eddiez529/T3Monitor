@@ -9,7 +9,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>T3Monitor</AssemblyName>
     <RootNamespace>T3Monitor</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- WPF entry point does not run WinForms ApplicationConfiguration.Initialize; PerMonitorV2 is declared in app.manifest -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>

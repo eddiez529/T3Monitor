@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using T3Monitor.Models;
 using T3Monitor.Services;
+using T3Monitor.Sync;
 
 bool liveDb = args is ["--live-db"];
 if (!liveDb && args.Length != 0) return 2;
@@ -1937,6 +1939,359 @@ Assert(DisplayFormatter.ShouldUseStackedThreadHeader(380, 1.0)
     foreach (var (name, ok, detail) in staFailures)
     {
         Assert(ok, name, detail);
+    }
+}
+
+Console.WriteLine("\n=== 10. v1.0.2 Stale limitRecovery Regression Suite (SQLite WAL E2E + Sync v2 Projection) ===");
+{
+    var tmpLimitDir = Path.Combine(Path.GetTempPath(), $"t3mon_limit_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmpLimitDir);
+    if (!liveDb) IsolatedHudHost.RestrictTo(tmpLimitDir);
+    try
+    {
+        var limitDb = Path.Combine(tmpLimitDir, "statev2.sqlite");
+        File.WriteAllText(Path.Combine(tmpLimitDir, "environment-id"), "env-limit-recovery");
+        File.WriteAllText(Path.Combine(tmpLimitDir, "server-runtime.json"), "{\"origin\":\"http://127.0.0.1:3773\"}");
+
+        using (var con = new SqliteConnection($"Data Source={limitDb};Pooling=false"))
+        {
+            con.Open();
+            using var cmd = con.CreateCommand();
+            cmd.CommandText = """
+                PRAGMA journal_mode = WAL;
+                CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT NOT NULL, workspace_root TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, updated_at TEXT NOT NULL);
+                CREATE TABLE scheduled_tasks (task_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, thread_id TEXT);
+                CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, default_provider TEXT NOT NULL, provider_instance_id TEXT, active_provider_thread_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL);
+                CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, requested_at TEXT NOT NULL, completed_at TEXT, payload_json TEXT NOT NULL);
+                CREATE TABLE orchestration_v2_projection_subagents (subagent_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, origin TEXT NOT NULL, provider TEXT NOT NULL, provider_instance_id TEXT, child_thread_id TEXT, status TEXT NOT NULL, completion_delivery_state TEXT, started_at TEXT, completed_at TEXT, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+                CREATE TABLE orchestration_v2_projection_runtime_requests (runtime_request_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+                CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, payload_json TEXT NOT NULL);
+                CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, ordinal INTEGER DEFAULT 0, type TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT, payload_json TEXT NOT NULL);
+                CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL, run_id TEXT, streaming INTEGER DEFAULT 0);
+            """;
+            cmd.ExecuteNonQuery();
+
+            var lT30 = baseNow.AddMinutes(-30).ToString("O");
+            var lT20 = baseNow.AddMinutes(-20).ToString("O");
+            var lT10 = baseNow.AddMinutes(-10).ToString("O");
+            var lT5 = baseNow.AddMinutes(-5).ToString("O");
+            var lT2 = baseNow.AddMinutes(-2).ToString("O");
+            var lT1 = baseNow.AddMinutes(-1).ToString("O");
+
+            cmd.CommandText = """
+                INSERT INTO projection_projects VALUES ('pPos1', 'Pos1MatchingRunId', 'C:\lim\pos1', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pPos2', 'Pos2LegacyEmpty', 'C:\lim\pos2', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pPos3', 'Pos3ChildMatch', 'C:\lim\pos3', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pNeg1', 'Neg1RecoveredRunning', 'C:\lim\neg1', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pNeg2Plain', 'Neg2RecoveredStandby', 'C:\lim\neg2p', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pNeg2Confirm', 'Neg2RecoveredConfirm', 'C:\lim\neg2c', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pNeg3', 'Neg3ChildInherited', 'C:\lim\neg3', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pNeg4RootFail', 'Neg4RootProviderFail', 'C:\lim\neg4f', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pNeg4RootInt', 'Neg4RootInterrupted', 'C:\lim\neg4i', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pNeg4ChildFail', 'Neg4ChildProviderFail', 'C:\lim\neg4c', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pNeg5', 'Neg5IdleNoRuns', 'C:\lim\neg5', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pR1LegacyRootEmpty', 'R1LegacyRootEmpty', 'C:\lim\r1re', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pR1LegacyRootWs', 'R1LegacyRootWs', 'C:\lim\r1rw', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pR1LegacyChildEmpty', 'R1LegacyChildEmpty', 'C:\lim\r1ce', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pR1LegacyChildWs', 'R1LegacyChildWs', 'C:\lim\r1cw', NULL, NULL, '__T1__');
+                INSERT INTO projection_projects VALUES ('pR1LegacyInt', 'R1LegacyInt', 'C:\lim\r1ri', NULL, NULL, '__T1__');
+
+                -- Positive 1: current failed run + matching limitRecovery.runId (no turn_items error row)
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_pos1', 'pPos1', 'Pos1 Thread', 'codex', 'codex', 'pt_pos1', '__T30__', '__T2__', NULL, NULL, '{"limitRecovery":{"requestId":"req-p1","runId":"run_pos1_ord1","autoResume":true},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_pos1_ord1', 't_pos1', 1, 'failed', '__T10__', '__T2__', '{}');
+
+                -- Positive 2: current failed run + legacy limitRecovery: {} and whitespace-only runId (no error row)
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_pos2', 'pPos2', 'Pos2 Legacy Empty', 'codex', 'codex', 'pt_pos2', '__T30__', '__T2__', NULL, NULL, '{"limitRecovery":{},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_pos2_ord1', 't_pos2', 1, 'failed', '__T10__', '__T2__', '{}');
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_pos2_ws', 'pPos2', 'Pos2 Whitespace RunId', 'codex', 'codex', 'pt_pos2_ws', '__T30__', '__T1__', NULL, NULL, '{"limitRecovery":{"runId":"   "},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_pos2_ws_ord1', 't_pos2_ws', 1, 'failed', '__T10__', '__T1__', '{}');
+
+                -- Positive 3: current failed child subagent + matching limitRecovery.runId (no error row)
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_pos3_parent', 'pPos3', 'Pos3 Parent', 'codex', 'codex', 'pt_pos3_p', '__T30__', '__T1__', NULL, NULL, '{"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_pos3_p_ord1', 't_pos3_parent', 1, 'running', '__T10__', NULL, '{"workStartedAt":"__T10__"}');
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_pos3_child', 'pPos3', 'Pos3 Child', 'codex', 'codex', 'pt_pos3_c', '__T10__', '__T2__', NULL, NULL, '{"lineage":{"parentThreadId":"t_pos3_parent","relationshipToParent":"subagent"},"limitRecovery":{"requestId":"req-p3","runId":"run_pos3_c_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_pos3_c_ord1', 't_pos3_child', 1, 'failed', '__T5__', '__T2__', '{}');
+
+                -- Negative 1: old failed run ord=1 + limitRecovery.runId=ord=1, latest run ord=2 is running
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg1', 'pNeg1', 'Neg1 Running', 'codex', 'codex', 'pt_neg1', '__T30__', '__T1__', NULL, NULL, '{"limitRecovery":{"requestId":"req-n1","runId":"run_neg1_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg1_ord1', 't_neg1', 1, 'failed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg1_ord2', 't_neg1', 2, 'running', '__T5__', NULL, '{"workStartedAt":"__T5__"}');
+
+                -- Negative 2a: recovered & completed plain Standby thread
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg2_plain', 'pNeg2Plain', 'Neg2 Plain', 'codex', 'codex', 'pt_neg2p', '__T30__', '__T1__', NULL, NULL, '{"lastVisitedAt":"__T1__","limitRecovery":{"requestId":"req-n2p","runId":"run_neg2p_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg2p_ord1', 't_neg2_plain', 1, 'failed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg2p_ord2', 't_neg2_plain', 2, 'completed', '__T5__', '__T2__', '{}');
+
+                -- Negative 2b: recovered & completed thread with [待确认] assistant reply
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg2_confirm', 'pNeg2Confirm', 'Neg2 Confirm', 'codex', 'codex', 'pt_neg2c', '__T30__', '__T1__', NULL, NULL, '{"lastVisitedAt":"__T5__","limitRecovery":{"requestId":"req-n2c","runId":"run_neg2c_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg2c_ord1', 't_neg2_confirm', 1, 'failed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg2c_ord2', 't_neg2_confirm', 2, 'completed', '__T5__', '__T1__', '{}');
+                INSERT INTO orchestration_v2_projection_messages VALUES ('m_neg2c_1', 't_neg2_confirm', 'assistant', '__T1__', '{"text":"Recovered and ready.\n[待确认]"}', 'run_neg2c_ord2', 0);
+
+                -- Negative 3: recovered running parent (ord=2) + running child (ord=1) inheriting parent's stale limitRecovery.runId
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg3_parent', 'pNeg3', 'Neg3 Parent', 'codex', 'codex', 'pt_neg3p', '__T30__', '__T1__', NULL, NULL, '{"limitRecovery":{"requestId":"req-n3","runId":"run_neg3p_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg3p_ord1', 't_neg3_parent', 1, 'failed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg3p_ord2', 't_neg3_parent', 2, 'running', '__T5__', NULL, '{"workStartedAt":"__T5__"}');
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg3_child', 'pNeg3', 'Neg3 Child', 'codex', 'codex', 'pt_neg3c', '__T5__', '__T1__', NULL, NULL, '{"lineage":{"parentThreadId":"t_neg3_parent","relationshipToParent":"subagent"},"limitRecovery":{"requestId":"req-n3","runId":"run_neg3p_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg3c_ord1', 't_neg3_child', 1, 'running', '__T5__', NULL, '{"workStartedAt":"__T5__"}');
+                INSERT INTO orchestration_v2_projection_subagents VALUES ('sub_neg3c', 't_neg3_parent', 'app_owned', 'codex', 'codex', 't_neg3_child', 'running', NULL, '__T5__', NULL, '__T1__', '{"title":"Neg3 Child","modelSelection":{"model":"gpt-6.3-astra"}}');
+
+                -- Negative 4a: root with stale limitRecovery.runId=ord=1, latest ord=2 failed with provider_error
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg4_fail', 'pNeg4RootFail', 'Neg4 Fail', 'codex', 'codex', 'pt_neg4f', '__T30__', '__T1__', NULL, NULL, '{"limitRecovery":{"requestId":"req-n4f","runId":"run_neg4f_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg4f_ord1', 't_neg4_fail', 1, 'failed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg4f_ord2', 't_neg4_fail', 2, 'failed', '__T5__', '__T1__', '{}');
+                INSERT INTO orchestration_v2_projection_turn_items VALUES ('ti_neg4f_err', 't_neg4_fail', 'run_neg4f_ord2', 1, 'error', 'failed', '__T1__', '{"failure":{"class":"provider_error","message":"upstream 500"}}');
+
+                -- Negative 4b: root with stale limitRecovery.runId=ord=1, latest ord=2 interrupted
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg4_int', 'pNeg4RootInt', 'Neg4 Interrupted', 'codex', 'codex', 'pt_neg4i', '__T30__', '__T1__', NULL, NULL, '{"limitRecovery":{"requestId":"req-n4i","runId":"run_neg4i_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg4i_ord1', 't_neg4_int', 1, 'failed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg4i_ord2', 't_neg4_int', 2, 'interrupted', '__T5__', '__T1__', '{}');
+
+                -- Negative 4c: child subagent with inherited parent limitRecovery.runId, latest ord=1 failed with provider_error
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg4_parent', 'pNeg4ChildFail', 'Neg4 Parent', 'codex', 'codex', 'pt_neg4p', '__T30__', '__T1__', NULL, NULL, '{"limitRecovery":{"requestId":"req-n4p","runId":"run_neg4p_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg4p_ord1', 't_neg4_parent', 1, 'failed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg4p_ord2', 't_neg4_parent', 2, 'running', '__T5__', NULL, '{"workStartedAt":"__T5__"}');
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg4_child', 'pNeg4ChildFail', 'Neg4 Child', 'codex', 'codex', 'pt_neg4c', '__T5__', '__T1__', NULL, NULL, '{"lineage":{"parentThreadId":"t_neg4_parent","relationshipToParent":"subagent"},"limitRecovery":{"requestId":"req-n4p","runId":"run_neg4p_ord1"},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_neg4c_ord1', 't_neg4_child', 1, 'failed', '__T5__', '__T1__', '{}');
+                INSERT INTO orchestration_v2_projection_turn_items VALUES ('ti_neg4c_err', 't_neg4_child', 'run_neg4c_ord1', 1, 'error', 'failed', '__T1__', '{"failure":{"class":"provider_error","message":"child crash"}}');
+
+                -- Negative 5: idle thread with no runs + legacy limitRecovery: {}
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_neg5', 'pNeg5', 'Neg5 Idle', 'codex', 'codex', 'pt_neg5', '__T30__', '__T10__', NULL, NULL, '{"limitRecovery":{},"modelSelection":{"model":"gpt-6.3-astra"}}');
+
+                -- R1 Counterexample A: root legacy {} & whitespace runId + ord=1 usage_limit -> ord=2 completed -> ord=3 failed provider_error
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_r1_root_empty', 'pR1LegacyRootEmpty', 'R1 Root Empty', 'codex', 'codex', 'pt_r1re', '__T30__', '__T1__', NULL, NULL, '{"limitRecovery":{},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1re_1', 't_r1_root_empty', 1, 'failed', '__T30__', '__T20__', '{}');
+                INSERT INTO orchestration_v2_projection_turn_items VALUES ('ti_r1re_1', 't_r1_root_empty', 'run_r1re_1', 1, 'error', 'failed', '__T20__', '{"failure":{"class":"usage_limit","message":"quota hit"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1re_2', 't_r1_root_empty', 2, 'completed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1re_3', 't_r1_root_empty', 3, 'failed', '__T5__', '__T1__', '{}');
+                INSERT INTO orchestration_v2_projection_turn_items VALUES ('ti_r1re_3', 't_r1_root_empty', 'run_r1re_3', 1, 'error', 'failed', '__T1__', '{"failure":{"class":"provider_error","message":"upstream 500"}}');
+
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_r1_root_ws', 'pR1LegacyRootWs', 'R1 Root Whitespace', 'codex', 'codex', 'pt_r1rw', '__T30__', '__T1__', NULL, NULL, '{"limitRecovery":{"runId":"   "},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1rw_1', 't_r1_root_ws', 1, 'failed', '__T30__', '__T20__', '{}');
+                INSERT INTO orchestration_v2_projection_turn_items VALUES ('ti_r1rw_1', 't_r1_root_ws', 'run_r1rw_1', 1, 'error', 'failed', '__T20__', '{"failure":{"class":"usage_limit","message":"quota hit"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1rw_2', 't_r1_root_ws', 2, 'completed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1rw_3', 't_r1_root_ws', 3, 'failed', '__T5__', '__T1__', '{}');
+                INSERT INTO orchestration_v2_projection_turn_items VALUES ('ti_r1rw_3', 't_r1_root_ws', 'run_r1rw_3', 1, 'error', 'failed', '__T1__', '{"failure":{"class":"provider_error","message":"upstream 500"}}');
+
+                -- R1 Counterexample B: mounted child legacy {} & whitespace runId + current failed provider_error
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_r1_cp_empty', 'pR1LegacyChildEmpty', 'R1 Parent Empty', 'codex', 'codex', 'pt_r1cpe', '__T30__', '__T1__', NULL, NULL, '{"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1cpe_1', 't_r1_cp_empty', 1, 'running', '__T10__', NULL, '{"workStartedAt":"__T10__"}');
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_r1_cc_empty', 'pR1LegacyChildEmpty', 'R1 Child Empty', 'codex', 'codex', 'pt_r1cce', '__T10__', '__T1__', NULL, NULL, '{"lineage":{"parentThreadId":"t_r1_cp_empty","relationshipToParent":"subagent"},"limitRecovery":{},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1cce_1', 't_r1_cc_empty', 1, 'failed', '__T5__', '__T1__', '{}');
+                INSERT INTO orchestration_v2_projection_turn_items VALUES ('ti_r1cce_1', 't_r1_cc_empty', 'run_r1cce_1', 1, 'error', 'failed', '__T1__', '{"failure":{"class":"provider_error","message":"child upstream 500"}}');
+
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_r1_cp_ws', 'pR1LegacyChildWs', 'R1 Parent Ws', 'codex', 'codex', 'pt_r1cpw', '__T30__', '__T1__', NULL, NULL, '{"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1cpw_1', 't_r1_cp_ws', 1, 'running', '__T10__', NULL, '{"workStartedAt":"__T10__"}');
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_r1_cc_ws', 'pR1LegacyChildWs', 'R1 Child Ws', 'codex', 'codex', 'pt_r1ccw', '__T10__', '__T1__', NULL, NULL, '{"lineage":{"parentThreadId":"t_r1_cp_ws","relationshipToParent":"subagent"},"limitRecovery":{"runId":"   "},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1ccw_1', 't_r1_cc_ws', 1, 'failed', '__T5__', '__T1__', '{}');
+                INSERT INTO orchestration_v2_projection_turn_items VALUES ('ti_r1ccw_1', 't_r1_cc_ws', 'run_r1ccw_1', 1, 'error', 'failed', '__T1__', '{"failure":{"class":"provider_error","message":"child upstream 500"}}');
+
+                -- R1 Counterexample C: root legacy {} + ord=1 usage_limit -> ord=2 completed -> ord=3 interrupted (no error row)
+                INSERT INTO orchestration_v2_projection_threads VALUES ('t_r1_root_int', 'pR1LegacyInt', 'R1 Root Interrupted', 'codex', 'codex', 'pt_r1ri', '__T30__', '__T1__', NULL, NULL, '{"limitRecovery":{},"modelSelection":{"model":"gpt-6.3-astra"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1ri_1', 't_r1_root_int', 1, 'failed', '__T30__', '__T20__', '{}');
+                INSERT INTO orchestration_v2_projection_turn_items VALUES ('ti_r1ri_1', 't_r1_root_int', 'run_r1ri_1', 1, 'error', 'failed', '__T20__', '{"failure":{"class":"usage_limit","message":"quota hit"}}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1ri_2', 't_r1_root_int', 2, 'completed', '__T20__', '__T10__', '{}');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('run_r1ri_3', 't_r1_root_int', 3, 'interrupted', '__T5__', '__T1__', '{}');
+            """
+            .Replace("__T30__", lT30)
+            .Replace("__T20__", lT20)
+            .Replace("__T10__", lT10)
+            .Replace("__T5__", lT5)
+            .Replace("__T2__", lT2)
+            .Replace("__T1__", lT1);
+            cmd.ExecuteNonQuery();
+        }
+
+        var limitReader = new T3StateReader(tmpLimitDir);
+        var limitSnap = limitReader.ReadSnapshot(new MonitorSettings { WorkCharterModeEnabled = false, UiLanguage = "zh-CN" });
+        Assert(string.IsNullOrEmpty(limitSnap.ReadError), "limitRecovery E2E snapshot read cleanly", limitSnap.ReadError ?? "");
+
+        ProjectItem LimitProj(string id) => limitSnap.Projects.Single(p => p.ProjectId == id);
+        ThreadItem LimitThread(string pid, string tid) => LimitProj(pid).VisibleThreads.Single(t => t.ThreadId == tid);
+
+        // Positive 1
+        var p1Thread = LimitThread("pPos1", "t_pos1");
+        Assert(p1Thread.HasBlockedAttention && p1Thread.PrimaryAttention?.Kind == AttentionKind.Limited,
+            "limitRecovery Positive 1: failed run + matching runId (no error row) => Limited & Blocked",
+            $"blocked={p1Thread.HasBlockedAttention}, kind={p1Thread.PrimaryAttention?.Kind}");
+
+        // Positive 2
+        var p2Empty = LimitThread("pPos2", "t_pos2");
+        var p2Ws = LimitThread("pPos2", "t_pos2_ws");
+        Assert(p2Empty.HasBlockedAttention && p2Empty.PrimaryAttention?.Kind == AttentionKind.Limited
+               && p2Ws.HasBlockedAttention && p2Ws.PrimaryAttention?.Kind == AttentionKind.Limited,
+            "limitRecovery Positive 2: failed run + legacy empty/whitespace runId => Limited & Blocked",
+            $"empty={p2Empty.PrimaryAttention?.Kind}/{p2Empty.HasBlockedAttention}, ws={p2Ws.PrimaryAttention?.Kind}/{p2Ws.HasBlockedAttention}");
+
+        // Positive 3
+        var p3Parent = LimitThread("pPos3", "t_pos3_parent");
+        Assert(p3Parent.HasBlockedAttention
+               && p3Parent.AttentionItems.Any(a => a.Kind == AttentionKind.Limited && a.LabelKey == "ChildLimit"),
+            "limitRecovery Positive 3: failed child + matching runId (no error row) => parent ChildLimit",
+            $"blocked={p3Parent.HasBlockedAttention}, items={string.Join(",", p3Parent.AttentionItems.Select(a => $"{a.Kind}:{a.LabelKey}"))}");
+
+        // Negative 1
+        var n1Thread = LimitThread("pNeg1", "t_neg1");
+        Assert(!n1Thread.HasBlockedAttention
+               && n1Thread.AttentionItems.All(a => a.Kind != AttentionKind.Limited)
+               && n1Thread.ExecutionState == ExecutionState.Working
+               && n1Thread.Bucket == ProjectBucket.Working,
+            "limitRecovery Negative 1: recovered running ord=2 ignores stale ord=1 limitRecovery",
+            $"blocked={n1Thread.HasBlockedAttention}, exec={n1Thread.ExecutionState}, bucket={n1Thread.Bucket}");
+
+        // Negative 2 (plain Standby + [待确认])
+        var n2Plain = LimitThread("pNeg2Plain", "t_neg2_plain");
+        var n2Confirm = LimitThread("pNeg2Confirm", "t_neg2_confirm");
+        Assert(!n2Plain.HasAttention && !n2Plain.HasBlockedAttention && n2Plain.Bucket == ProjectBucket.Standby
+               && !n2Confirm.HasBlockedAttention && n2Confirm.PrimaryAttention?.Kind == AttentionKind.PendingConfirm
+               && n2Confirm.Bucket == ProjectBucket.Attention,
+            "limitRecovery Negative 2: recovered completed Standby & [待确认] threads are never Limited/Blocked",
+            $"plain={n2Plain.HasAttention}/{n2Plain.Bucket}, confirm={n2Confirm.PrimaryAttention?.Kind}/{n2Confirm.HasBlockedAttention}");
+
+        // Negative 3 (subagent inherited parent stale limitRecovery)
+        var n3Proj = LimitProj("pNeg3");
+        var n3Parent = LimitThread("pNeg3", "t_neg3_parent");
+        Assert(!n3Parent.HasBlockedAttention
+               && n3Parent.AttentionItems.All(a => a.Kind != AttentionKind.Limited && a.LabelKey != "ChildLimit")
+               && n3Parent.ExecutionState == ExecutionState.Working
+               && n3Parent.Bucket == ProjectBucket.Working
+               && n3Proj.VisibleThreads.Count == 1
+               && n3Parent.ActiveSubagents.Count == 1
+               && n3Parent.ActiveSubagents[0].ChildThreadId == "t_neg3_child",
+            "limitRecovery Negative 3: running child with inherited parent stale limitRecovery triggers no Limited/ChildLimit/Blocked",
+            $"blocked={n3Parent.HasBlockedAttention}, exec={n3Parent.ExecutionState}, subs={n3Parent.ActiveSubagents.Count}");
+
+        // Negative 4 (root provider_error, root interrupted, child provider_error with stale limitRecovery)
+        var n4Fail = LimitThread("pNeg4RootFail", "t_neg4_fail");
+        var n4Int = LimitThread("pNeg4RootInt", "t_neg4_int");
+        var n4Parent = LimitThread("pNeg4ChildFail", "t_neg4_parent");
+        Assert(n4Fail.HasBlockedAttention && n4Fail.PrimaryAttention?.Kind == AttentionKind.Failed
+               && n4Fail.AttentionItems.All(a => a.Kind != AttentionKind.Limited),
+            "limitRecovery Negative 4a: later provider_error with stale limitRecovery => Failed (not Limited)",
+            $"kind={n4Fail.PrimaryAttention?.Kind}");
+        Assert(n4Int.HasBlockedAttention && n4Int.PrimaryAttention?.Kind == AttentionKind.Failed
+               && n4Int.PrimaryAttention?.LabelKey == "Interrupted"
+               && n4Int.AttentionItems.All(a => a.Kind != AttentionKind.Limited),
+            "limitRecovery Negative 4b: later interrupted run with stale limitRecovery => Failed/Interrupted (not Limited)",
+            $"kind={n4Int.PrimaryAttention?.Kind}, label={n4Int.PrimaryAttention?.LabelKey}");
+        Assert(n4Parent.HasBlockedAttention
+               && n4Parent.AttentionItems.Any(a => a.Kind == AttentionKind.ChildFailed)
+               && n4Parent.AttentionItems.All(a => a.Kind != AttentionKind.Limited && a.LabelKey != "ChildLimit"),
+            "limitRecovery Negative 4c: child provider_error with inherited stale limitRecovery => ChildFailed (not Limited/ChildLimit)",
+            $"items={string.Join(",", n4Parent.AttentionItems.Select(a => $"{a.Kind}:{a.LabelKey}"))}");
+
+        // Negative 5 (idle thread with no runs + legacy limitRecovery: {})
+        var n5Thread = LimitThread("pNeg5", "t_neg5");
+        Assert(!n5Thread.HasBlockedAttention && !n5Thread.HasAttention
+               && n5Thread.ExecutionState == ExecutionState.Stopped
+               && n5Thread.Bucket == ProjectBucket.Standby,
+            "limitRecovery Negative 5: idle thread with no runs + legacy limitRecovery:{} => Standby (not Limited)",
+            $"blocked={n5Thread.HasBlockedAttention}, att={n5Thread.HasAttention}, bucket={n5Thread.Bucket}");
+
+        // R1 Counterexample A: root legacy {} & whitespace runId + current failed provider_error
+        var r1RootEmpty = LimitThread("pR1LegacyRootEmpty", "t_r1_root_empty");
+        var r1RootWs = LimitThread("pR1LegacyRootWs", "t_r1_root_ws");
+        Assert(r1RootEmpty.HasBlockedAttention && r1RootEmpty.PrimaryAttention?.Kind == AttentionKind.Failed
+               && r1RootEmpty.AttentionItems.All(a => a.Kind != AttentionKind.Limited)
+               && r1RootWs.HasBlockedAttention && r1RootWs.PrimaryAttention?.Kind == AttentionKind.Failed
+               && r1RootWs.AttentionItems.All(a => a.Kind != AttentionKind.Limited),
+            "limitRecovery R1-A: legacy {}/whitespace runId + current provider_error => Failed (not Limited)",
+            $"empty={r1RootEmpty.PrimaryAttention?.Kind}, ws={r1RootWs.PrimaryAttention?.Kind}");
+
+        // R1 Counterexample B: mounted child legacy {} & whitespace runId + current failed provider_error
+        var r1ParentEmpty = LimitThread("pR1LegacyChildEmpty", "t_r1_cp_empty");
+        var r1ParentWs = LimitThread("pR1LegacyChildWs", "t_r1_cp_ws");
+        Assert(r1ParentEmpty.HasBlockedAttention
+               && r1ParentEmpty.AttentionItems.Any(a => a.Kind == AttentionKind.ChildFailed)
+               && r1ParentEmpty.AttentionItems.All(a => a.Kind != AttentionKind.Limited && a.LabelKey != "ChildLimit")
+               && r1ParentWs.HasBlockedAttention
+               && r1ParentWs.AttentionItems.Any(a => a.Kind == AttentionKind.ChildFailed)
+               && r1ParentWs.AttentionItems.All(a => a.Kind != AttentionKind.Limited && a.LabelKey != "ChildLimit"),
+            "limitRecovery R1-B: child legacy {}/whitespace runId + current provider_error => ChildFailed (not Limited/ChildLimit)",
+            $"empty={string.Join(",", r1ParentEmpty.AttentionItems.Select(a => $"{a.Kind}:{a.LabelKey}"))}, ws={string.Join(",", r1ParentWs.AttentionItems.Select(a => $"{a.Kind}:{a.LabelKey}"))}");
+
+        // R1 Counterexample C: root legacy {} + current interrupted run (no error row)
+        var r1RootInt = LimitThread("pR1LegacyInt", "t_r1_root_int");
+        Assert(r1RootInt.HasBlockedAttention && r1RootInt.PrimaryAttention?.Kind == AttentionKind.Failed
+               && r1RootInt.PrimaryAttention?.LabelKey == "Interrupted"
+               && r1RootInt.AttentionItems.All(a => a.Kind != AttentionKind.Limited),
+            "limitRecovery R1-C: root legacy {} + current interrupted (no error row) => Failed/Interrupted (not Limited)",
+            $"kind={r1RootInt.PrimaryAttention?.Kind}, label={r1RootInt.PrimaryAttention?.LabelKey}");
+
+        // Hardened Sync v2 projection + JSON roundtrip + SnapshotAggregator.Merge verification
+        MonitorSnapshot RoundtripAndMerge(MonitorSnapshot slice, string name)
+        {
+            var projected = Protocol.Validate(SnapshotProjection.Project(slice, name));
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(projected, Protocol.Json);
+            var decoded = Protocol.Validate(Protocol.Decode<WireSnapshot>(bytes));
+            var page = Protocol.Validate(new HubPage(2, baseNow, 30, [new ReceivedSnapshot(baseNow, 1, decoded)]));
+            return SnapshotAggregator.Merge(
+                null,
+                new RemoteView(page, TimeProvider.System.GetTimestamp()),
+                new MonitorSettings { WorkCharterModeEnabled = false, UiLanguage = "zh-CN" },
+                TimeProvider.System);
+        }
+
+        bool HasExactIds(MonitorSnapshot snap, string[] expectedProjects, string[] expectedThreads)
+        {
+            var actualProjects = snap.Projects.Select(p => p.ProjectId).ToHashSet(StringComparer.Ordinal);
+            var actualThreads = snap.Projects.SelectMany(p => p.VisibleThreads).Select(t => t.ThreadId).ToHashSet(StringComparer.Ordinal);
+            return actualProjects.SetEquals(expectedProjects) && actualThreads.SetEquals(expectedThreads);
+        }
+
+        var activeExpectedProjects = new[] { "pPos1", "pPos2", "pPos3" };
+        var activeExpectedThreads = new[] { "t_pos1", "t_pos2", "t_pos2_ws", "t_pos3_parent" };
+        var activeOnlySnap = limitSnap with
+        {
+            Projects = limitSnap.Projects.Where(p => activeExpectedProjects.Contains(p.ProjectId)).ToList()
+        };
+        var mergedActive = RoundtripAndMerge(activeOnlySnap, "LimitActive");
+        Assert(HasExactIds(mergedActive, activeExpectedProjects, activeExpectedThreads)
+               && mergedActive.Summary.BlockedCount == 4
+               && mergedActive.Projects.SelectMany(p => p.VisibleThreads).All(t =>
+                   t.HasBlockedAttention && t.AttentionItems.Any(a => a.Kind == AttentionKind.Limited && a.Severity == AttentionSeverity.Blocked)),
+            "limitRecovery Sync v2 roundtrip+merge: active-limited snapshot has exact IDs, BlockedCount=4, and Limited/Blocked on every thread",
+            $"projects={mergedActive.Projects.Count}, blocked={mergedActive.Summary.BlockedCount}");
+
+        var recoveredExpectedProjects = new[] { "pNeg1", "pNeg2Plain", "pNeg2Confirm", "pNeg3", "pNeg5" };
+        var recoveredExpectedThreads = new[] { "t_neg1", "t_neg2_plain", "t_neg2_confirm", "t_neg3_parent", "t_neg5" };
+        var recoveredOnlySnap = limitSnap with
+        {
+            Projects = limitSnap.Projects.Where(p => recoveredExpectedProjects.Contains(p.ProjectId)).ToList()
+        };
+        var mergedRecovered = RoundtripAndMerge(recoveredOnlySnap, "LimitRecovered");
+        Assert(HasExactIds(mergedRecovered, recoveredExpectedProjects, recoveredExpectedThreads)
+               && mergedRecovered.Summary.BlockedCount == 0
+               && mergedRecovered.Projects.SelectMany(p => p.VisibleThreads).All(t =>
+                   t.AttentionItems.All(a => a.Kind != AttentionKind.Limited && a.Severity != AttentionSeverity.Blocked))
+               && mergedRecovered.Projects.Single(p => p.ProjectId == "pNeg2Confirm").VisibleThreads.Single()
+                   .AttentionItems.Any(a => a.Kind == AttentionKind.PendingConfirm && a.Severity == AttentionSeverity.NeedsAction),
+            "limitRecovery Sync v2 roundtrip+merge: recovered snapshot has exact IDs, BlockedCount=0, zero Limited, and preserves PendingConfirm",
+            $"projects={mergedRecovered.Projects.Count}, blocked={mergedRecovered.Summary.BlockedCount}");
+
+        var legacyExpectedProjects = new[] { "pR1LegacyRootEmpty", "pR1LegacyRootWs", "pR1LegacyChildEmpty", "pR1LegacyChildWs", "pR1LegacyInt" };
+        var legacyExpectedThreads = new[] { "t_r1_root_empty", "t_r1_root_ws", "t_r1_cp_empty", "t_r1_cp_ws", "t_r1_root_int" };
+        var legacyOverrideSnap = limitSnap with
+        {
+            Projects = limitSnap.Projects.Where(p => legacyExpectedProjects.Contains(p.ProjectId)).ToList()
+        };
+        var mergedLegacy = RoundtripAndMerge(legacyOverrideSnap, "LimitLegacy");
+        var legacyRootIds = new[] { "t_r1_root_empty", "t_r1_root_ws", "t_r1_root_int" };
+        var legacyChildParentIds = new[] { "t_r1_cp_empty", "t_r1_cp_ws" };
+        var mergedLegacyThreads = mergedLegacy.Projects.SelectMany(p => p.VisibleThreads).ToList();
+        Assert(HasExactIds(mergedLegacy, legacyExpectedProjects, legacyExpectedThreads)
+               && mergedLegacy.Summary.BlockedCount == 5
+               && mergedLegacyThreads.All(t => t.AttentionItems.All(a => a.Kind != AttentionKind.Limited))
+               && mergedLegacyThreads.Where(t => legacyRootIds.Contains(t.ThreadId))
+                   .All(t => t.HasBlockedAttention && t.AttentionItems.Any(a => a.Kind == AttentionKind.Failed))
+               && mergedLegacyThreads.Where(t => legacyChildParentIds.Contains(t.ThreadId))
+                   .All(t => t.HasBlockedAttention && t.AttentionItems.Any(a => a.Kind == AttentionKind.ChildFailed)),
+            "limitRecovery Sync v2 roundtrip+merge: legacy-override snapshot has exact IDs, BlockedCount=5, Failed/ChildFailed, and zero Limited",
+            $"projects={mergedLegacy.Projects.Count}, blocked={mergedLegacy.Summary.BlockedCount}");
+    }
+    finally
+    {
+        try { Directory.Delete(tmpLimitDir, true); } catch { }
     }
 }
 
